@@ -1,0 +1,5 @@
+.git
+.github
+.zig-cache
+build
+zig-out

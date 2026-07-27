@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="An interactive Zig lab for allocator fragmentation, retained RSS, page reuse, request arenas, and worker recycling.">
+    <title>Allocator Fragmentation Lab · telemetry.sh</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="https://telemetry.sh"><b>t/</b>telemetry.sh</a>
+      <span class="runtime">ZIG · ALLOCATOR RESIDENCY · /PROC/SMAPS</span>
+      <a class="source" href="https://github.com/telemetry-sh/allocator-fragmentation-lab">SOURCE ↗</a>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">MEMORY INCIDENT / api-workers / mixed heap</p>
+          <h1>THE HEAP WAS FREED.<br><em>RSS STAYED HIGH.</em></h1>
+          <p class="lede">
+            Deallocation makes bytes reusable by the allocator. It does not
+            guarantee that partially occupied pages can return to the kernel.
+            Live objects shrink while stranded holes keep the process resident.
+          </p>
+          <div class="hero-facts">
+            <span><b id="hero-live">27 MiB</b> peak live</span>
+            <span><b id="hero-rss">382 MiB</b> peak RSS</span>
+            <span><b id="hero-ratio">14.2×</b> RSS / live</span>
+          </div>
+        </div>
+
+        <div class="memory-card" aria-label="Modeled resident memory breakdown">
+          <div class="memory-head">
+            <span>/PROC/8421/SMAPS_ROLLUP</span><small>WORKER POOL · 8 PROCESSES</small>
+          </div>
+          <div class="memory-total">
+            <span>Rss:</span><strong id="memory-total">381.7 MiB</strong>
+          </div>
+          <div class="memory-map">
+            <div class="segment metadata" style="--size:13%">
+              <b>48 MiB</b><span>runtime</span>
+            </div>
+            <div class="segment live" style="--size:8%">
+              <b>27 MiB</b><span>live</span>
+            </div>
+            <div class="segment retained" style="--size:67%">
+              <b>258 MiB</b><span>retained holes</span>
+            </div>
+            <div class="segment reclaimable" style="--size:12%">
+              <b>49 MiB</b><span>reclaimable</span>
+            </div>
+          </div>
+          <div class="page-grid" aria-hidden="true">
+            <i class="used"></i><i class="hole"></i><i class="used"></i><i class="hole"></i>
+            <i class="hole"></i><i class="used"></i><i class="hole"></i><i class="hole"></i>
+            <i class="used"></i><i class="hole"></i><i class="used"></i><i class="hole"></i>
+            <i class="hole"></i><i class="hole"></i><i class="used"></i><i class="hole"></i>
+            <i class="used"></i><i class="hole"></i><i class="hole"></i><i class="used"></i>
+            <i class="hole"></i><i class="used"></i><i class="hole"></i><i class="hole"></i>
+          </div>
+          <div class="memory-foot">
+            <span>FREE BYTES</span><strong>≠</strong><span>FREE PAGES</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="controls-panel">
+        <div class="section-label">01 — ALLOCATION COHORT</div>
+        <div class="controls-head">
+          <div>
+            <h2>Replay the same lifetimes through four policies.</h2>
+            <p>Every allocator sees the same sizes, request rate, lifetime mix, worker count, and seeded variance.</p>
+          </div>
+          <button id="run-button" type="button">REPLAY ALLOCATIONS <span>⌘↵</span></button>
+        </div>
+        <form id="controls" class="controls">
+          <label>
+            <span>Worker processes <output data-for="worker_processes">8</output></span>
+            <input type="range" name="worker_processes" min="1" max="32" value="8">
+          </label>
+          <label>
+            <span>Requests / second <output data-for="requests_per_second">160</output></span>
+            <input type="range" name="requests_per_second" min="20" max="600" step="20" value="160">
+          </label>
+          <label>
+            <span>Allocations / request <output data-for="allocations_per_request">60</output></span>
+            <input type="range" name="allocations_per_request" min="10" max="250" step="10" value="60">
+          </label>
+          <label>
+            <span>Small allocation <output data-for="small_allocation_bytes">512 B</output></span>
+            <input type="range" name="small_allocation_bytes" min="64" max="4096" step="64" value="512">
+          </label>
+          <label>
+            <span>Large allocation <output data-for="large_allocation_kib">32 KiB</output></span>
+            <input type="range" name="large_allocation_kib" min="4" max="256" step="4" value="32">
+          </label>
+          <label>
+            <span>Large-object mix <output data-for="large_allocation_percent">4%</output></span>
+            <input type="range" name="large_allocation_percent" min="1" max="30" value="4">
+          </label>
+          <label>
+            <span>Short-lived objects <output data-for="short_lived_percent">88%</output></span>
+            <input type="range" name="short_lived_percent" min="50" max="99" value="88">
+          </label>
+          <label>
+            <span>Retained lifetime <output data-for="long_lived_seconds">12 sec</output></span>
+            <input type="range" name="long_lived_seconds" min="2" max="40" value="12">
+          </label>
+          <label>
+            <span>Worker RSS limit <output data-for="worker_rss_limit_mib">32 MiB</output></span>
+            <input type="range" name="worker_rss_limit_mib" min="16" max="160" step="4" value="32">
+          </label>
+          <label>
+            <span>Worker cold start <output data-for="cold_start_ms">450 ms</output></span>
+            <input type="range" name="cold_start_ms" min="50" max="2000" step="50" value="450">
+          </label>
+          <label>
+            <span>Replay duration <output data-for="run_seconds">60 sec</output></span>
+            <input type="range" name="run_seconds" min="20" max="120" step="10" value="60">
+          </label>
+          <input type="hidden" name="seed" value="6137">
+        </form>
+        <p class="model-note">
+          Analytical simulator — resident pages, reclamation, latency, and
+          cold-start impact are modeled estimates, not allocator measurements.
+        </p>
+      </section>
+
+      <section class="results-panel">
+        <div class="section-label">02 — RESIDENCY COMPARISON</div>
+        <div id="strategy-grid" class="strategy-grid">
+          <div class="loading">Walking allocator pages…</div>
+        </div>
+      </section>
+
+      <section class="signal-strip">
+        <div>
+          <span>MIXED HEAP</span>
+          <b id="mixed-gap">—</b>
+          <small>RSS minus live bytes</small>
+        </div>
+        <p>
+          Heap usage answers “how much is reachable?” RSS answers “how much is
+          resident?” The gap needs allocator context: reusable holes,
+          reclaimable pages, purge work, size classes, and worker generation.
+        </p>
+        <div>
+          <span>ARENA REDUCTION</span>
+          <b id="arena-reduction">—</b>
+          <small>less peak RSS</small>
+        </div>
+      </section>
+
+      <section class="timeline-panel">
+        <div class="section-label">03 — RESIDENCY TIMELINE</div>
+        <div class="timeline-head">
+          <div>
+            <h2>Live heap and RSS tell different stories.</h2>
+            <p id="chart-caption">Select a policy to inspect live data, resident memory, returned pages, and cold starts.</p>
+          </div>
+          <div id="chart-tabs" class="chart-tabs" role="tablist" aria-label="Allocator policy"></div>
+        </div>
+        <div class="chart-frame">
+          <canvas id="timeline-chart" aria-label="Modeled live heap and resident set size over time"></canvas>
+        </div>
+        <div class="legend">
+          <span><i class="rss-key"></i> resident set size</span>
+          <span><i class="live-key"></i> live heap</span>
+          <span><i class="budget-key"></i> aggregate RSS budget</span>
+          <span><i class="return-key"></i> pages returned</span>
+        </div>
+      </section>
+
+      <section class="trace-panel">
+        <div class="section-label">04 — ALLOCATOR TRACE</div>
+        <div class="trace-head">
+          <div>
+            <h2>“Memory freed” is an incomplete event.</h2>
+            <p>Capture the arena, size class, live bytes, RSS, retained holes, reclaimability, and worker lifecycle together.</p>
+          </div>
+          <span id="trace-count">0 MODELED EVENTS</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time / action</th>
+                <th>Worker</th>
+                <th>Arena</th>
+                <th>Size class</th>
+                <th>Allocated / freed</th>
+                <th>Live / RSS</th>
+                <th>Retained</th>
+                <th>Reclaimable</th>
+                <th>Alloc p99</th>
+                <th>Lifecycle</th>
+              </tr>
+            </thead>
+            <tbody id="trace-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="recipe">
+        <div class="recipe-copy">
+          <div class="section-label">05 — INVESTIGATION RECIPE</div>
+          <h2>Explain the resident gap.</h2>
+          <p>
+            Do not infer a leak from RSS alone. Correlate object lifetimes and
+            allocator state with the kernel’s view of resident mappings.
+          </p>
+          <a href="https://telemetry.sh">INVESTIGATE WITH TELEMETRY.SH →</a>
+        </div>
+        <ol>
+          <li><b>01</b><p><strong>Separate live from resident</strong><br>Graph heap-live bytes, RSS, anonymous RSS, retained allocator bytes, and container limits together.</p></li>
+          <li><b>02</b><p><strong>Attribute the holes</strong><br>Break allocation volume and lifetimes down by arena, size class, route, worker generation, and call-site fingerprint.</p></li>
+          <li><b>03</b><p><strong>Verify reclamation cost</strong><br>Compare page reuse and returned bytes with allocation tails, purge stalls, cold starts, and impacted requests.</p></li>
+        </ol>
+      </section>
+
+      <section class="field-grid" aria-label="Recommended telemetry fields">
+        <code>process.rss_bytes</code><code>process.rss_anon_bytes</code><code>heap.live_bytes</code>
+        <code>allocator.resident_bytes</code><code>allocator.retained_bytes</code><code>allocator.reclaimable_bytes</code>
+        <code>allocator.arena</code><code>allocator.size_class</code><code>allocation.lifetime_class</code>
+        <code>allocation.p99_us</code><code>worker.generation</code><code>worker.recycle_reason</code>
+      </section>
+    </main>
+
+    <footer>
+      <span>allocator-fragmentation-lab · Zig 0.14</span>
+      <span>Free bytes are not the same as free pages.</span>
+    </footer>
+    <script src="/app.js"></script>
+  </body>
+</html>

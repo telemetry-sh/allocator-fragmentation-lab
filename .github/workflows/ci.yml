@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Zig 0.14.1
+        run: |
+          curl -fsSL \
+            https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz \
+            -o /tmp/zig.tar.xz
+          echo "24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c  /tmp/zig.tar.xz" \
+            | sha256sum --check
+          mkdir /tmp/zig
+          tar -xJf /tmp/zig.tar.xz --strip-components=1 -C /tmp/zig
+          echo /tmp/zig >> "$GITHUB_PATH"
+      - name: Compile and test
+        run: make check
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and exercise container
+        run: make docker-check

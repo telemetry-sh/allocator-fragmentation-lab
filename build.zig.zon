@@ -1,0 +1,12 @@
+.{
+    .name = .allocator_fragmentation_lab,
+    .version = "1.0.0",
+    .minimum_zig_version = "0.14.1",
+    .fingerprint = 0xaf8a0756734d227d,
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "public",
+    },
+}
